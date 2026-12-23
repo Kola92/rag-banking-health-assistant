@@ -87,20 +87,31 @@ What it says so far:
 - The `clause` questions score worst (R@5 0.50), worse than the reworded
   `hard` ones (0.75). Rewording isn't the main problem. Finding one line
   inside a long 500-token chunk is.
-- One likely cause, not yet confirmed: `all-MiniLM-L6-v2` reads only the
-  first 256 word pieces of each chunk, which is roughly 200 of our tokens.
-  An answer further into a chunk may never be embedded. The `pos` column in
-  the output (added after this baseline) shows how far into its chunk each
-  answer starts, so the next run can confirm or rule this out.
+- Truncation is not the main cause. `all-MiniLM-L6-v2` reads only the
+  first 256 word pieces of a chunk (roughly 200 of our tokens), so we
+  checked where each answer sits (`pos` column). Answers past ~200 tokens
+  scored R@5 0.67 against 0.73 for answers near the start: too small a gap
+  over 20 questions to blame truncation, and four "late" answers still came
+  first.
 - 2 of the 4 health questions miss. The NHIS paper is an OCR'd scan, so
   noisy text is a suspect there too.
 
 Thresholds in `run_retrieval_eval.py` are set just under this baseline:
 recall@5 0.65, MRR@5 0.50.
 
-Next experiment: `--chunk-size 200 --chunk-overlap 40`, which keeps every
-chunk inside the model's window. Change the app's chunking only if that run
-clearly beats this table.
+### Experiments
+
+| Date       | Change                          | Chunks | R@1  | R@5  | R@10 | MRR@5 | Kept? |
+|------------|---------------------------------|--------|------|------|------|-------|-------|
+| 2026-12-23 | baseline (500 / 50)             | 100    | 0.45 | 0.70 | 0.85 | 0.535 | yes   |
+| 2026-12-23 | `--chunk-size 200 --chunk-overlap 40` | 276    | 0.45 | 0.75 | 0.90 | 0.549 | no    |
+
+Smaller chunks fixed q03, q07 and q19 but broke q05, q10 and q12: a net
+gain of one question, which is within noise at n = 20, for 2.8 times as many
+chunks to embed. Not enough to change the app's chunking. q14 (quarterly
+vulnerability scans) misses under both, which points at a keyword-plus-vector
+(hybrid) search as the next thing to try, and at growing the question set
+so a one-question swing stops looking like a result.
 
 ### How to run
 
