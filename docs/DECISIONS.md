@@ -147,3 +147,19 @@ provider never changing it. Worth periodically checking upstream changelogs
 for services this project calls (HF, Groq, Qdrant) rather than only
 discovering breakage when a live demo fails.
 **Date:** 2026-07-09
+## Retrieval eval: scored separately from answers, labels anchored to text
+**Why:** A wrong answer can come from bad retrieval or from the model
+ignoring good context, and you can't tell which from the answer alone. The
+eval (backend/evals/, see docs/EVALS.md) scores retrieval only: 20 questions,
+each labelled with the source file plus a short verbatim phrase from the
+passage that answers it. Labels point at text rather than chunk numbers, so
+they survive a chunking change, and the run stops with an error when a
+phrase no longer appears in any chunk instead of quietly scoring zero. It
+indexes a fixed list of 7 public PDFs into an in-memory Qdrant so it never
+touches the production cluster and two runs are always comparable.
+**Tradeoff:** Anchor matching can't credit a different chunk that also
+answers the question, so a few "misses" may be defensible. Answer
+faithfulness isn't measured yet.
+**Found while building it:** 7 of the CBN circulars collected for the corpus
+are image-only PDFs that load_pdf rejects (no OCR). Excluded for now.
+**Date:** 2026-12-23
