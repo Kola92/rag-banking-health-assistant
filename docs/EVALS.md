@@ -64,9 +64,43 @@ embeddings, top-k or the document set.
 
 ### Baseline
 
-_To be filled in from the first run._ Until then the thresholds in
-`run_retrieval_eval.py` (recall@5 0.60, MRR@5 0.40) are provisional. After
-the first run, set them a little under the recorded numbers.
+Recorded 2026-12-23 on a Windows laptop: 7 PDFs, 100 chunks (500 tokens,
+50 overlap), `all-MiniLM-L6-v2` run locally (`--embedder local`, the same
+model the app calls through the Hugging Face API).
+
+| Slice  | n  | R@1  | R@3  | R@5  | R@10 | MRR@5 |
+|--------|----|------|------|------|------|-------|
+| All    | 20 | 0.45 | 0.65 | 0.70 | 0.85 | 0.535 |
+| easy   | 4  | 0.50 | 1.00 | 1.00 | 1.00 | 0.667 |
+| clause | 8  | 0.25 | 0.38 | 0.50 | 0.75 | 0.317 |
+| hard   | 8  | 0.62 | 0.75 | 0.75 | 0.88 | 0.688 |
+
+Six questions miss the top 5 that production sends to the LLM:
+
+- **Ranked 6 to 8:** q03 (sanctions nil returns, 7), q07 (resigning to
+  avoid blacklisting, 8), q12 (NHIS capitation, 6).
+- **Not in the top 10:** q14 (quarterly vulnerability scans), q18 (NHIS
+  decree), q19 (states with their own scheme).
+
+What it says so far:
+
+- The `clause` questions score worst (R@5 0.50), worse than the reworded
+  `hard` ones (0.75). Rewording isn't the main problem. Finding one line
+  inside a long 500-token chunk is.
+- One likely cause, not yet confirmed: `all-MiniLM-L6-v2` reads only the
+  first 256 word pieces of each chunk, which is roughly 200 of our tokens.
+  An answer further into a chunk may never be embedded. The `pos` column in
+  the output (added after this baseline) shows how far into its chunk each
+  answer starts, so the next run can confirm or rule this out.
+- 2 of the 4 health questions miss. The NHIS paper is an OCR'd scan, so
+  noisy text is a suspect there too.
+
+Thresholds in `run_retrieval_eval.py` are set just under this baseline:
+recall@5 0.65, MRR@5 0.50.
+
+Next experiment: `--chunk-size 200 --chunk-overlap 40`, which keeps every
+chunk inside the model's window. Change the app's chunking only if that run
+clearly beats this table.
 
 ### How to run
 
@@ -107,3 +141,8 @@ Exit codes: `0` pass, `1` below threshold, `2` setup or label error.
    second look.
 5. If the new numbers are better, update the baseline table above and raise
    the thresholds in `run_retrieval_eval.py` to just under the new numbers.
+
+If Hugging Face returns 402 (free monthly credits used up) or you have no
+token, run with `--embedder local`. It needs `pip install
+sentence-transformers` in your venv only; never add it to requirements.txt,
+because PyTorch doesn't fit in Render's free 512 MB.

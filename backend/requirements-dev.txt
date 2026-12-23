@@ -2,4 +2,4 @@
 # Install with: pip install -r requirements-dev.txt
 pytest==8.3.4
 # Optional, for: python -m evals.run_retrieval_eval --embedder local
-# sentence-transformers==3.3.1
+# sentence-transformers  (local only, never on Render: PyTorch needs ~500 MB RAM)
