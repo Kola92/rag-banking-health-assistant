@@ -1,0 +1,52 @@
+{
+  "_comment": "The fixed document set the retrieval eval indexes. Only these files are indexed, so other PDFs in the docs folder can't shift the scores. sha256 is checked to warn when a file differs from the one the labels were written against.",
+  "documents": [
+    {
+      "file": "CBN Risk-Based Cybersecurity Framework for DMBs and PSBs_2024.pdf",
+      "domain": "banking",
+      "sha256": "057d6c205c03a37ab03ea761fb51ac2e7c4c6eff454cbae1d182cacd73031ade"
+    },
+    {
+      "file": "CBN MARKET STRUCTURE AND DATA LOCALISATION CIRCULAR.pdf",
+      "domain": "banking",
+      "sha256": "d38d1bb99bcef58954c9a3657b17ad555603562fd259dbd4d54c1fb9879d7cc8"
+    },
+    {
+      "file": "CIRCULAR TO BANKS AND OFIs ON NIGSAC AND OFAC DESIGNATIONS AND COMPLIANCE ACTIONS.pdf",
+      "domain": "banking",
+      "sha256": "a8f87ed45055f81155e52c63466162d35c5afd5000c8089b7ef86eace912d32b"
+    },
+    {
+      "file": "LETTER TO SUPERVISED INSTITUTIONS_IMPLEMENTATION OF THE BASELINE STANDARDS FOR AUTOMATED AML_CFT_CPF SOLUTIONS2.pdf",
+      "domain": "banking",
+      "sha256": "149b9376c504b75dc85f686ceca6cd7412a6e8cb0816b39592c2d86747d8bee2"
+    },
+    {
+      "file": "Letter to all Banks and Select OFIs on the deployment of the CSAT - final.pdf",
+      "domain": "banking",
+      "sha256": "ec445f854ea5bc9336021533943e8388d232a95467587fd8831fdb96901d99f9"
+    },
+    {
+      "file": "National Health Insurance Scheme NHIS implementation in Nigeria.pdf",
+      "domain": "health",
+      "sha256": "b1a06686c8b6a971e5aa85fb7eab015ed0a50cf0e4e9a71ecfd719bac200234c"
+    },
+    {
+      "file": "Revised Guidelines for Blacklisting for Banks and Other Financial Institutions in Nigeria - FINAL.pdf",
+      "domain": "banking",
+      "sha256": "1601a72ce06499025f6391ebfae94d465079170a3dc0bb94802d76ba02b0720b"
+    }
+  ],
+  "excluded_scanned": {
+    "_comment": "Image-only PDFs: load_pdf has no OCR, so the app itself can't ingest them. Kept out of the eval until OCR exists.",
+    "files": [
+      "CIRCULAR - FACILITATION OF SEAMLESS USE OF FOERIGN CARDS.pdf",
+      "CIRCULAR ON REVISED CASH-RELATED POLICIES.pdf",
+      "COMPLIANCE WITH REGULATORY PROVISIONS ON ADVERTISEMENT AND IMMEDIATE WITHDRAWAL OF NON-COMPLIANT ADVERTISEMENTS.pdf",
+      "Cash Reserve Requirement Framework Implementation Guidelines February 2, 2024.pdf",
+      "DORMANT CIRCULAR.pdf",
+      "LETTER TO ALL BANKS, PAYMENT SERVICE BANKS AND OTHER FINANCIAL INSTITUTIONS.pdf",
+      "Letter to all Banks, PSBs and OFIs - REMINDER ON SANCTIONS COMPLIANCE OBLIGATIONS.pdf"
+    ]
+  }
+}
