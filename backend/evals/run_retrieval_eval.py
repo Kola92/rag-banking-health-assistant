@@ -33,6 +33,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -50,13 +51,20 @@ DEFAULT_DOCS = BACKEND_DIR / "data" / "sample_docs"
 # Thresholds sit a little under the recorded baseline (see docs/EVALS.md), so
 # normal noise passes and a real regression fails. Raise them when you improve
 # retrieval; never lower them to make a change pass.
-DEFAULT_MIN_RECALL_AT_5 = 0.60   # provisional until the first baseline run
-DEFAULT_MIN_MRR_AT_5 = 0.40      # provisional until the first baseline run
+# Baseline 2026-12-23: recall@5 0.70, MRR@5 0.535 (see docs/EVALS.md).
+DEFAULT_MIN_RECALL_AT_5 = 0.65
+DEFAULT_MIN_MRR_AT_5 = 0.50
 
 KS = (1, 3, 5, 10)
 MRR_K = 5          # production sends the top 5 chunks to the LLM (rag_chain.answer)
 RETRIEVE_K = 10    # fetch 10 so a miss shows where the right chunk actually landed
 EMBED_BATCH = 32
+
+# all-MiniLM-L6-v2 reads at most 256 word pieces and drops the rest of the
+# chunk silently. 256 word pieces is roughly 200 cl100k tokens for this kind
+# of English text (a rough conversion, not exact), so an anchor that starts
+# later than this in its chunk is probably not in the embedded part at all.
+LATE_TOKEN_OFFSET = 200
 
 
 class EvalSetupError(Exception):
@@ -102,10 +110,8 @@ def build_corpus(docs_dir: Path, manifest: list[dict], chunk_size: int, chunk_ov
     document changes the distractors each question competes with, so a
     fixed set is what makes two runs comparable.
     """
-    from app.services.chunker import chunk_text
-    from app.services.document_loader import DocumentLoadError, load_pdf
-
-    missing = [d["file"] for d in manifest if not (docs_dir / d["file"]).exists()]
+    resolved = _resolve_files(docs_dir, manifest)
+    missing = [d["file"] for d in manifest if d["file"] not in resolved]
     if missing:
         raise EvalSetupError(
             f"{len(missing)} eval document(s) not found in {docs_dir}:\n  "
@@ -113,9 +119,14 @@ def build_corpus(docs_dir: Path, manifest: list[dict], chunk_size: int, chunk_ov
             + "\nSee evals/corpus.json for the full list."
         )
 
+    # Imported after the file check so a missing PDF is reported before the
+    # tokenizer loads.
+    from app.services.chunker import chunk_text
+    from app.services.document_loader import DocumentLoadError, load_pdf
+
     corpus = {}
     for d in manifest:
-        pdf = docs_dir / d["file"]
+        pdf = resolved[d["file"]]
         digest = hashlib.sha256(pdf.read_bytes()).hexdigest()
         if d.get("sha256") and digest != d["sha256"]:
             print(f"WARNING: {pdf.name} differs from the copy the labels were written against "
@@ -124,8 +135,75 @@ def build_corpus(docs_dir: Path, manifest: list[dict], chunk_size: int, chunk_ov
             text = load_pdf(pdf)
         except DocumentLoadError as e:
             raise EvalSetupError(str(e)) from e
-        corpus[pdf.name] = chunk_text(text, chunk_size=chunk_size, chunk_overlap=chunk_overlap)
+        # Key by the manifest name, which is what the labels use, even when
+        # the file on disk was found under another name by its hash.
+        corpus[d["file"]] = chunk_text(text, chunk_size=chunk_size, chunk_overlap=chunk_overlap)
     return corpus
+
+
+def _resolve_files(docs_dir: Path, manifest: list[dict]) -> dict[str, Path]:
+    """
+    Map each manifest name to a file in docs_dir.
+
+    Exact name first. Failing that, any PDF in the folder with the same
+    sha256, so a download saved as "name (1).pdf" still works.
+    """
+    resolved: dict[str, Path] = {}
+    unmatched = []
+    for d in manifest:
+        p = docs_dir / d["file"]
+        if p.exists():
+            resolved[d["file"]] = p
+        else:
+            unmatched.append(d)
+            if docs_dir.is_dir() and d["file"] in os.listdir(docs_dir):
+                raise EvalSetupError(
+                    f"{d['file']!r} is in {docs_dir} but Python can't open it. On Windows this "
+                    f"usually means the full path is over 260 characters: rename the file "
+                    f"to something shorter and use the same name in evals/corpus.json and "
+                    f"evals/retrieval_set.jsonl."
+                )
+    if unmatched and docs_dir.is_dir():
+        by_hash = {}
+        for p in docs_dir.iterdir():
+            if p.suffix.lower() == ".pdf":
+                try:
+                    by_hash[hashlib.sha256(p.read_bytes()).hexdigest()] = p
+                except OSError:
+                    continue
+        for d in unmatched:
+            p = by_hash.get(d.get("sha256", ""))
+            if p is not None:
+                print(f"Using {p.name!r} for {d['file']!r} (same contents, different name)")
+                resolved[d["file"]] = p
+    return resolved
+
+
+def anchor_offsets(questions: list[dict], corpus: dict[str, list[str]]) -> dict[str, int | None]:
+    """
+    For each question, how many tokens into its chunk the answer starts.
+
+    Takes the best case over the question's anchors and the chunks holding
+    them. Used only as a diagnostic: a large offset suggests the answer may
+    sit past the part of the chunk the embedding model actually reads.
+    """
+    from app.services.chunker import _ENCODING
+
+    out: dict[str, int | None] = {}
+    for q in questions:
+        best = None
+        for t in q["targets"]:
+            anchors = [t["anchor"]] if isinstance(t["anchor"], str) else list(t["anchor"])
+            for anchor in anchors:
+                na = normalize(anchor)
+                for chunk in corpus.get(t["source"], []):
+                    nc = normalize(chunk)
+                    idx = nc.find(na)
+                    if idx >= 0:
+                        off = len(_ENCODING.encode(nc[:idx]))
+                        best = off if best is None else min(best, off)
+        out[q["id"]] = best
+    return out
 
 
 def check_labels(questions: list[dict], corpus: dict[str, list[str]]) -> dict[tuple[str, str], list[int]]:
@@ -218,6 +296,7 @@ def run(args) -> int:
     questions = load_question_set(args.set)
     corpus = build_corpus(args.docs_dir, load_manifest(args.manifest), args.chunk_size, args.chunk_overlap)
     label_map = check_labels(questions, corpus)
+    offsets = anchor_offsets(questions, corpus)
 
     embed = pick_embedder(args.embedder)
 
@@ -242,12 +321,23 @@ def run(args) -> int:
         results.append(score_question(q["id"], q["question"], q["difficulty"], targets, retrieved))
 
     # Per question
-    print(f"{'id':<5} {'diff':<7} {'rank':>5} {'R@5':>5} {'top':>6}  question")
+    print(f"{'id':<5} {'diff':<7} {'rank':>5} {'R@5':>5} {'top':>6} {'pos':>5}  question")
     for r in results:
         rank = "miss" if r.first_hit_rank is None else str(r.first_hit_rank)
         top = f"{r.top_score:.3f}" if r.top_score is not None else "-"
         q_short = r.question if len(r.question) <= 70 else r.question[:67] + "..."
-        print(f"{r.qid:<5} {r.difficulty:<7} {rank:>5} {r.recall_at(5):>5.2f} {top:>6}  {q_short}")
+        off = offsets.get(r.qid)
+        pos = "-" if off is None else (f"{off}*" if off > LATE_TOKEN_OFFSET else str(off))
+        print(f"{r.qid:<5} {r.difficulty:<7} {rank:>5} {r.recall_at(5):>5.2f} {top:>6} {pos:>5}  {q_short}")
+    print(f"pos = tokens into the chunk where the answer starts; * = past ~{LATE_TOKEN_OFFSET}, "
+          f"likely beyond what all-MiniLM-L6-v2 reads (256 word pieces)")
+    late = [r for r in results if (offsets.get(r.qid) or 0) > LATE_TOKEN_OFFSET]
+    if late:
+        late_r5 = sum(r.recall_at(5) for r in late) / len(late)
+        rest = [r for r in results if r not in late]
+        rest_r5 = sum(r.recall_at(5) for r in rest) / len(rest) if rest else 0.0
+        print(f"answer late in chunk: n={len(late)} R@5 {late_r5:.2f}   "
+              f"answer early: n={len(rest)} R@5 {rest_r5:.2f}")
     print()
 
     overall = aggregate(results, KS, MRR_K)
@@ -283,6 +373,7 @@ def run(args) -> int:
                     "first_hit_rank": r.first_hit_rank,
                     "target_ranks": r.target_ranks,
                     "top_score": r.top_score,
+                    "anchor_token_offset": offsets.get(r.qid),
                 }
                 for r in results
             ],
