@@ -3,6 +3,7 @@ import { useState, useRef, useEffect } from 'react';
 import { Send, FileSearch, Loader, Moon, Sun } from 'lucide-react';
 import { queryDocuments } from '@/lib/api';
 import ChatMessage, { Message } from '@/components/ChatMessage';
+import Logo from '@/components/Logo';
 import UploadPanel from '@/components/UploadPanel';
 import ThemeToggle from '@/components/ThemeToggle';
 
@@ -70,9 +71,7 @@ export default function Home() {
 			{/* Header */}
 			<header className='shrink-0 flex items-center justify-between px-4 py-3 border-b border-theme bg-surface'>
 				<div className='flex items-center gap-3'>
-					<div className='w-8 h-8 rounded-lg bg-[var(--accent)]/10 border border-[var(--accent)]/20 flex items-center justify-center'>
-						<FileSearch size={16} className='accent' />
-					</div>
+					<Logo size={32} />
 					<div>
 						<h1 className='text-sm font-semibold text-primary leading-none'>
 							RAG Document Assistant
